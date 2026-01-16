@@ -1,0 +1,322 @@
+openapi: 3.0.3
+info:
+  title: Kiwi Ticketing System API
+  version: 0.1.0
+  description: Backend API for the Kiwi ticketing system.
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local development server
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        role:
+          type: string
+          enum: [admin, agent, client]
+      required: [id, email, name, role]
+
+    Ticket:
+      type: object
+      properties:
+        id:
+          type: string
+        subject:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [Open, InProgress, Resolved, Closed]
+        priority:
+          type: string
+          enum: [Low, Medium, High, Critical]
+        requester:
+          $ref: '#/components/schemas/User'
+        assignee:
+          $ref: '#/components/schemas/User'
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [id, subject, status, priority, requester, created_at]
+
+    TicketMessage:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        ticket_id:
+          type: string
+        author:
+          $ref: '#/components/schemas/User'
+        content:
+          type: string
+        is_internal:
+          type: boolean
+          default: false
+        created_at:
+          type: string
+          format: date-time
+      required: [id, ticket_id, author, content, created_at]
+
+    DashboardStats:
+      type: object
+      properties:
+        total_tickets:
+          type: integer
+        pending_tickets:
+          type: integer
+        resolved_tickets:
+          type: integer
+        avg_response_time_minutes:
+          type: number
+
+    ActivityItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [ticket_created, ticket_updated, comment_added, status_change]
+        description:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        metadata:
+          type: object # Flexible object for related entity IDs
+
+security:
+  - bearerAuth: []
+
+paths:
+  # Auth
+  /auth/login:
+    post:
+      summary: Login user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+              required: [email, password]
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                  token_type:
+                    type: string
+                  user:
+                    $ref: '#/components/schemas/User'
+
+  /auth/me:
+    get:
+      summary: Get current logged-in user
+      responses:
+        '200':
+          description: User info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+  # Tickets
+  /tickets:
+    get:
+      summary: List tickets
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: assignee_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of tickets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ticket'
+    post:
+      summary: Create a new ticket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject:
+                  type: string
+                description:
+                  type: string
+                priority:
+                  type: string
+                  enum: [Low, Medium, High, Critical]
+              required: [subject, description]
+      responses:
+        '201':
+          description: Ticket created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+
+  /tickets/{id}:
+    get:
+      summary: Get ticket details
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ticket details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+
+    patch:
+      summary: Update ticket status or priority
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [Open, InProgress, Resolved, Closed]
+                priority:
+                  type: string
+                  enum: [Low, Medium, High, Critical]
+                assignee_id:
+                  type: string
+      responses:
+        '200':
+          description: Ticket updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+
+  /tickets/{id}/messages:
+    get:
+       summary: Get ticket conversation history
+       parameters:
+         - name: id
+           in: path
+           required: true
+           schema:
+             type: string
+       responses:
+         '200':
+           description: List of messages
+           content:
+             application/json:
+               schema:
+                 type: array
+                 items:
+                   $ref: '#/components/schemas/TicketMessage'
+    post:
+      summary: Add a message/reply to a ticket
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                is_internal:
+                  type: boolean
+              required: [content]
+      responses:
+        '201':
+          description: Message added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketMessage'
+
+  # Dashboard
+  /stats/dashboard:
+    get:
+      summary: Get dashboard statistics
+      responses:
+        '200':
+          description: Dashboard stats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardStats'
+
+  /stats/activity:
+    get:
+      summary: Get recent activity feed
+      responses:
+        '200':
+          description: Recent activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ActivityItem'
